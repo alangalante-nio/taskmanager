@@ -40,9 +40,8 @@
     font: 16px/1.45 system-ui, "Segoe UI", sans-serif;
   }
   main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  header { margin-bottom: 20px; }
   h1 { font-size: 1.6rem; margin: 0; }
-  #summary { color: var(--muted); font-size: .9rem; }
 
   input, select, button { font: inherit; color: inherit; }
   input[type=text], select {
@@ -74,6 +73,41 @@
     letter-spacing: .06em;
     color: var(--muted);
     margin: 24px 0 8px;
+  }
+  h2 button.toggle {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    padding: 4px 6px 4px 0;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  h2 button.toggle:hover { color: var(--text); }
+  h2 .sign {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font-size: .95rem;
+    line-height: 1;
+    letter-spacing: 0;
+  }
+  h2 .count {
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 0 8px;
+    letter-spacing: 0;
   }
   ul { list-style: none; margin: 0; padding: 0; }
   li.task {
@@ -147,6 +181,11 @@
     padding: 10px 12px;
     margin-bottom: 16px;
   }
+  h2 .breakdown { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; text-transform: none; letter-spacing: 0; }
+  h2 .breakdown [data-priority="1"] { color: var(--p1); }
+  h2 .breakdown [data-priority="2"] { color: var(--p2); }
+  h2 .breakdown [data-priority="3"] { color: var(--p3); }
+  h2 .breakdown [data-priority="4"] { color: var(--p4); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -154,7 +193,6 @@
 <main>
   <header>
     <h1>Tarefas</h1>
-    <span id="summary"></span>
   </header>
 
   <div id="error" role="alert" hidden></div>
@@ -165,17 +203,19 @@
     <button type="submit">Adicionar</button>
   </form>
 
-  <h2>A fazer</h2>
-  <ul id="pending"></ul>
+  <section id="pending-section">
+    <h2><button type="button" class="toggle" data-group="pending" aria-expanded="true" aria-controls="pending"><span class="sign" aria-hidden="true">−</span>A fazer<span class="count"></span><span class="breakdown"></span></button></h2>
+    <ul id="pending"></ul>
+  </section>
 
   <section id="transferred-section" hidden>
-    <h2>Transferidas</h2>
+    <h2><button type="button" class="toggle" data-group="transferred" aria-expanded="true" aria-controls="transferred"><span class="sign" aria-hidden="true">−</span>Transferidas<span class="count"></span><span class="breakdown"></span></button></h2>
     <ul id="transferred"></ul>
   </section>
   <datalist id="people"></datalist>
 
   <section id="done-section" hidden>
-    <h2>Concluídas</h2>
+    <h2><button type="button" class="toggle" data-group="done" aria-expanded="true" aria-controls="done"><span class="sign" aria-hidden="true">−</span>Concluídas<span class="count"></span><span class="breakdown"></span></button></h2>
     <ul id="done"></ul>
   </section>
 </main>
@@ -358,6 +398,50 @@ function taskItem(task) {
   return li;
 }
 
+// Grupos recolhidos, lembrados neste navegador.
+const COLLAPSED_KEY = "taskmanager.collapsed";
+let collapsed = new Set();
+try {
+  collapsed = new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY)) || []);
+} catch {}
+
+function applyCollapsed() {
+  for (const button of document.querySelectorAll("button.toggle")) {
+    const isCollapsed = collapsed.has(button.dataset.group);
+    button.setAttribute("aria-expanded", String(!isCollapsed));
+    button.title = isCollapsed ? "Mostrar tarefas" : "Ocultar tarefas";
+    button.querySelector(".sign").textContent = isCollapsed ? "+" : "−";
+    $(button.dataset.group).hidden = isCollapsed;
+  }
+}
+
+for (const button of document.querySelectorAll("button.toggle")) {
+  button.addEventListener("click", () => {
+    const group = button.dataset.group;
+    if (!collapsed.delete(group)) collapsed.add(group);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]));
+    } catch {}
+    applyCollapsed();
+  });
+}
+
+// Mostra no título do grupo o total e quantas tarefas há de cada prioridade.
+function setCount(group, list) {
+  const button = document.querySelector(`button.toggle[data-group="${group}"]`);
+  button.querySelector(".count").textContent = list.length;
+  const parts = [];
+  for (const [value, label] of Object.entries(PRIORITIES)) {
+    const n = list.filter((t) => t.priority === Number(value)).length;
+    if (!n) continue;
+    const part = document.createElement("span");
+    part.dataset.priority = value;
+    part.textContent = `${n} ${label}`;
+    parts.push(part);
+  }
+  button.querySelector(".breakdown").replaceChildren(...parts);
+}
+
 function render() {
   const byPriority = (a, b) => a.priority - b.priority || a.createdAt.localeCompare(b.createdAt);
   const pending = tasks.filter((t) => !t.done && !t.transferredTo).sort(byPriority);
@@ -378,17 +462,13 @@ function render() {
   $("people").replaceChildren(...knownPeople().map((name) => new Option(name)));
   $("done").replaceChildren(...done.map(taskItem));
   $("done-section").hidden = done.length === 0;
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  $("summary").textContent = tasks.length
-    ? [
-        `${pending.length} a fazer`,
-        transferred.length ? plural(transferred.length, "transferida") : "",
-        plural(done.length, "concluída"),
-      ].filter(Boolean).join(" · ")
-    : "";
+  setCount("pending", pending);
+  setCount("transferred", transferred);
+  setCount("done", done);
 }
 
 priorityOptions($("new-priority"), 3);
+applyCollapsed();
 
 $("new-task").addEventListener("submit", (e) => {
   e.preventDefault();

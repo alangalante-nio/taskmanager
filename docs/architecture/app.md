@@ -20,7 +20,8 @@
 
 Página única, sem dependências, com CSS e JS embutidos.
 
-- `render`: divide `tasks` em "A fazer" (não concluída e sem `transferredTo`), "Transferidas" e "Concluídas"; ordena por prioridade e data de criação; atualiza o resumo e o `datalist#people`.
+- `render`: divide `tasks` em "A fazer" (não concluída e sem `transferredTo`), "Transferidas" e "Concluídas"; ordena por prioridade e data de criação; atualiza no título de cada grupo o total e a quantidade por prioridade (`setCount`) e o `datalist#people`.
+- `applyCollapsed`: cada grupo tem um botão `button.toggle` (+/−) que oculta ou mostra sua lista; os grupos recolhidos ficam em `localStorage` (`taskmanager.collapsed`), por navegador.
 - `taskItem`: monta a linha (caixa de conclusão, título, botões de transferência, prioridade, exclusão).
 - `startTransfer`: campo de nome com sugestões; `knownPeople` deriva os nomes das tarefas existentes, sem lista própria persistida.
 - `startEdit`: edição do título no lugar.
