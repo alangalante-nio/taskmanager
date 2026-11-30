@@ -79,7 +79,8 @@
   li.task {
     display: flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     background: var(--card);
     border: 1px solid var(--line);
     border-left: 4px solid var(--prio);
@@ -93,7 +94,7 @@
   li.task[data-priority="4"] { --prio: var(--p4); }
   li.task input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--accent); cursor: pointer; }
   li.task .title {
-    flex: 1;
+    flex: 1 1 180px;
     min-width: 0;
     overflow-wrap: anywhere;
     padding: 4px 6px;
@@ -101,7 +102,7 @@
     cursor: text;
   }
   li.task .title:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-  li.task input.edit { flex: 1; min-width: 0; padding: 4px 6px; }
+  li.task input.edit { flex: 1 1 180px; min-width: 0; padding: 4px 6px; }
   li.task select {
     flex: none;
     padding: 4px 6px;
@@ -122,6 +123,20 @@
     cursor: pointer;
   }
   li.task button.del:hover { color: var(--p1); background: color-mix(in srgb, var(--p1) 12%, transparent); }
+  li.task button.who, li.task button.transfer, li.task button.back {
+    flex: none;
+    border: 1px solid var(--line);
+    background: none;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: .85rem;
+    cursor: pointer;
+  }
+  li.task button.transfer, li.task button.back { color: var(--muted); }
+  li.task button.transfer:hover, li.task button.back:hover { color: var(--text); border-color: var(--muted); }
+  li.task button.who { font-weight: 600; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li.task .who-done { flex: none; color: var(--muted); font-size: .85rem; }
+  li.task input.name { flex: 0 1 180px; min-width: 90px; padding: 4px 8px; font-size: .9rem; }
   li.task.done { --prio: var(--line); }
   li.task.done .title { color: var(--muted); text-decoration: line-through; }
   .empty { color: var(--muted); padding: 12px 4px; }
@@ -152,6 +167,12 @@
 
   <h2>A fazer</h2>
   <ul id="pending"></ul>
+
+  <section id="transferred-section" hidden>
+    <h2>Transferidas</h2>
+    <ul id="transferred"></ul>
+  </section>
+  <datalist id="people"></datalist>
 
   <section id="done-section" hidden>
     <h2>Concluídas</h2>
@@ -228,6 +249,47 @@ function startEdit(task, span) {
   input.select();
 }
 
+// Nomes já usados em tarefas existentes, sem repetir (ignorando maiúsculas/minúsculas).
+function knownPeople() {
+  const byKey = new Map();
+  for (const t of tasks) {
+    if (t.transferredTo && !byKey.has(t.transferredTo.toLowerCase())) {
+      byKey.set(t.transferredTo.toLowerCase(), t.transferredTo);
+    }
+  }
+  return [...byKey.values()].sort((a, b) => a.localeCompare(b, "pt-BR"));
+}
+
+// Troca o botão por um campo de nome com sugestões; Enter salva, Esc cancela.
+function startTransfer(task, button) {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "name";
+  input.maxLength = 100;
+  input.placeholder = "Nome da pessoa";
+  input.setAttribute("aria-label", "Transferir para");
+  input.setAttribute("list", "people");
+  input.value = task.transferredTo || "";
+  let finished = false;
+  const finish = (save) => {
+    if (finished) return;
+    finished = true;
+    const typed = input.value.trim().replace(/\s+/g, " ");
+    // Reaproveita a grafia de um nome já usado ("ana" vira "Ana").
+    const name = knownPeople().find((p) => p.toLowerCase() === typed.toLowerCase()) || typed;
+    if (save && name && name !== task.transferredTo) patch(task.id, { transferredTo: name });
+    else render();
+  };
+  input.addEventListener("blur", () => finish(true));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+  });
+  button.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
 function taskItem(task) {
   const li = document.createElement("li");
   li.className = "task" + (task.done ? " done" : "");
@@ -264,15 +326,42 @@ function taskItem(task) {
   });
 
   li.append(check, title);
-  if (!task.done) li.append(prio);
+  if (task.done) {
+    if (task.transferredTo) {
+      const who = document.createElement("span");
+      who.className = "who-done";
+      who.textContent = "→ " + task.transferredTo;
+      li.append(who);
+    }
+  } else if (task.transferredTo) {
+    const who = document.createElement("button");
+    who.className = "who";
+    who.textContent = "→ " + task.transferredTo;
+    who.title = "Transferida para " + task.transferredTo + " (clique para trocar)";
+    who.addEventListener("click", () => startTransfer(task, who));
+
+    const back = document.createElement("button");
+    back.className = "back";
+    back.textContent = "Voltar para mim";
+    back.addEventListener("click", () => patch(task.id, { transferredTo: "" }));
+
+    li.append(who, back, prio);
+  } else {
+    const transfer = document.createElement("button");
+    transfer.className = "transfer";
+    transfer.textContent = "Transferir";
+    transfer.title = "Transferir para outra pessoa";
+    transfer.addEventListener("click", () => startTransfer(task, transfer));
+    li.append(transfer, prio);
+  }
   li.append(del);
   return li;
 }
 
 function render() {
-  const pending = tasks
-    .filter((t) => !t.done)
-    .sort((a, b) => a.priority - b.priority || a.createdAt.localeCompare(b.createdAt));
+  const byPriority = (a, b) => a.priority - b.priority || a.createdAt.localeCompare(b.createdAt);
+  const pending = tasks.filter((t) => !t.done && !t.transferredTo).sort(byPriority);
+  const transferred = tasks.filter((t) => !t.done && t.transferredTo).sort(byPriority);
   const done = tasks
     .filter((t) => t.done)
     .sort((a, b) => (b.doneAt || "").localeCompare(a.doneAt || ""));
@@ -281,13 +370,21 @@ function render() {
   if (pending.length === 0) {
     const empty = document.createElement("li");
     empty.className = "empty";
-    empty.textContent = done.length ? "Tudo concluído. 🎉" : "Nenhuma tarefa ainda. Adicione a primeira acima.";
+    empty.textContent = tasks.length ? "Nada com você no momento." : "Nenhuma tarefa ainda. Adicione a primeira acima.";
     $("pending").append(empty);
   }
+  $("transferred").replaceChildren(...transferred.map(taskItem));
+  $("transferred-section").hidden = transferred.length === 0;
+  $("people").replaceChildren(...knownPeople().map((name) => new Option(name)));
   $("done").replaceChildren(...done.map(taskItem));
   $("done-section").hidden = done.length === 0;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   $("summary").textContent = tasks.length
-    ? `${pending.length} a fazer · ${done.length} concluída${done.length === 1 ? "" : "s"}`
+    ? [
+        `${pending.length} a fazer`,
+        transferred.length ? plural(transferred.length, "transferida") : "",
+        plural(done.length, "concluída"),
+      ].filter(Boolean).join(" · ")
     : "";
 }
 

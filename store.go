@@ -22,15 +22,18 @@ const (
 	maxPriority     = 4
 	defaultPriority = 3
 	maxTitleLen     = 300
+	maxNameLen      = 100
 )
 
 type Task struct {
-	ID        int64      `json:"id"`
-	Title     string     `json:"title"`
-	Priority  int        `json:"priority"`
-	Done      bool       `json:"done"`
-	CreatedAt time.Time  `json:"createdAt"`
-	DoneAt    *time.Time `json:"doneAt,omitempty"`
+	ID       int64  `json:"id"`
+	Title    string `json:"title"`
+	Priority int    `json:"priority"`
+	Done     bool   `json:"done"`
+	// TransferredTo é o nome de quem recebeu a tarefa; vazio significa que ela está comigo.
+	TransferredTo string     `json:"transferredTo,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	DoneAt        *time.Time `json:"doneAt,omitempty"`
 }
 
 // Patch traz só os campos que devem mudar.
@@ -38,6 +41,8 @@ type Patch struct {
 	Title    *string `json:"title"`
 	Priority *int    `json:"priority"`
 	Done     *bool   `json:"done"`
+	// TransferredTo vazio traz a tarefa de volta.
+	TransferredTo *string `json:"transferredTo"`
 }
 
 type fileData struct {
@@ -124,6 +129,13 @@ func (s *Store) Update(id int64, p Patch) (Task, error) {
 			return Task{}, err
 		}
 		t.Priority = *p.Priority
+	}
+	if p.TransferredTo != nil {
+		name := strings.Join(strings.Fields(*p.TransferredTo), " ")
+		if len([]rune(name)) > maxNameLen {
+			return Task{}, fmt.Errorf("%w: nome com mais de %d caracteres", ErrInvalid, maxNameLen)
+		}
+		t.TransferredTo = name
 	}
 	if p.Done != nil && *p.Done != t.Done {
 		t.Done = *p.Done
